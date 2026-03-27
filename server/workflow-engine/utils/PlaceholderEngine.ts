@@ -39,6 +39,13 @@ export class PlaceholderEngine {
   private static resolveString(str: string, context: FinalExecutionContext): string {
     return str.replace(/\{\{?([^}]+)\}?\}/g, (_match, path: string) => {
       const trimmedPath = path.trim();
+
+      // ✅ FIX: Support des ternaires simples
+      // Exemple: {{variables.score >= 70 ? "qualified" : "rejected"}}
+      if (trimmedPath.includes('?') && trimmedPath.includes(':')) {
+        return this.resolveTernary(trimmedPath, context);
+      }
+
       const parts = trimmedPath.split(".");
 
       // ✅ PROTECTION : Allowlist de racines autorisées
@@ -57,31 +64,16 @@ export class PlaceholderEngine {
       // Résolution de la racine à partir du contexte structuré
       let value: any;
       switch (root) {
-        case 'event':
-          value = context.event;
-          break;
-        case 'tenant':
-          value = context.tenant;
-          break;
-        case 'prospect':
-          value = context.variables.prospect;
-          break;
-        case 'call':
-          value = context.variables.call;
-          break;
-        case 'ai':
-          value = context.variables.ai;
-          break;
-        case 'variables':
-          value = context.variables;
-          break;
-        default:
-          // Accès direct aux propriétés de premier niveau des variables
-          value = context.variables[root];
-          break;
+        case 'event': value = context.event; break;
+        case 'tenant': value = context.tenant; break;
+        case 'prospect': value = context.variables.prospect; break;
+        case 'call': value = context.variables.call; break;
+        case 'ai': value = context.variables.ai; break;
+        case 'variables': value = context.variables; break;
+        default: value = context.variables[root]; break;
       }
 
-      // Navigation dans le chemin restant (ex: prospect.firstName → parts[1] = 'firstName')
+      // Navigation dans le chemin restant
       const remainingParts = parts.slice(1);
       for (const part of remainingParts) {
         if (value === undefined || value === null) break;
@@ -95,5 +87,37 @@ export class PlaceholderEngine {
 
       return String(value);
     });
+  }
+
+  /**
+   * ✅ FIX: Résolution simplifiée des ternaires
+   */
+  private static resolveTernary(expression: string, context: FinalExecutionContext): string {
+    try {
+      const [condition, branches] = expression.split('?');
+      const [trueVal, falseVal] = branches.split(':');
+      
+      // On résout la condition (ex: variables.score >= 70)
+      const conditionParts = condition.trim().split(/\s+/);
+      const varPath = conditionParts[0];
+      const operator = conditionParts[1];
+      const targetValue = parseFloat(conditionParts[2]);
+
+      // On récupère la valeur de la variable
+      const currentVal = parseFloat(this.resolveString(`{{${varPath}}}`, context));
+
+      let result = false;
+      if (operator === '>=' ) result = currentVal >= targetValue;
+      else if (operator === '>') result = currentVal > targetValue;
+      else if (operator === '<=') result = currentVal <= targetValue;
+      else if (operator === '<') result = currentVal < targetValue;
+      else if (operator === '==' || operator === '===') result = currentVal === targetValue;
+
+      const finalValue = result ? trueVal.trim() : falseVal.trim();
+      return finalValue.replace(/['"]/g, ''); // Nettoyer les quotes
+    } catch (e) {
+      this.logger.error('Failed to resolve ternary', { expression, error: e });
+      return "";
+    }
   }
 }

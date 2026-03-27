@@ -106,6 +106,13 @@ export class WorkflowEngine {
     const config = workflow.triggerConfig as TriggerConfig;
     const workflowName = workflow.name ?? '';
 
+    // ✅ FIX: BOTH mode support
+    // If config.agentType is "BOTH", it accepts both "AI" and "HUMAN" events.
+    const eventAgentType = (event.metadata as EventMetadata)?.agentType;
+    if (config?.agentType && eventAgentType && config.agentType !== 'BOTH' && config.agentType !== eventAgentType) {
+      return -1;
+    }
+
     if (config?.channel === event.channel) {
       score += 10;
     } else if (workflowName.toLowerCase().includes(event.channel.toLowerCase())) {
